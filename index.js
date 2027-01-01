@@ -1,33 +1,43 @@
-require("dotenv").config();
+import mongoose from "mongoose";
+import Stripe from "stripe";
+import { createApp } from "./src/app.js";
+import { loadConfig } from "./src/config.js";
 
-const express = require("express");
-const cors = require("cors");
-const bodyParser = require("body-parser");
-const mongoose = require("mongoose");
-const routesHandler = require("./routes/router.js");
-const app = express();
-const port = process.env.PORT || 3010;
-const mongoKeys = process.env.DB_CONN;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-const corsOptions = {
-    origin: "*",
-    credentials: true,
-    optionSuccessStatus: 200,
-};
+async function start() {
+    const config = loadConfig();
 
-const dbOptions = { useNewUrlParser: true, useUnifiedTopology: true };
+    // Connect first: a process that cannot reach its database should fail the
+    // deploy, not accept traffic.
+    await mongoose.connect(config.dbUri, { serverSelectionTimeoutMS: 10_000 });
 
-mongoose
-    .connect(mongoKeys, dbOptions)
-    .then(() => {
-        app.use(cors(corsOptions));
-        app.use(express.json());
-        app.use(bodyParser.json());
-        app.use(bodyParser.urlencoded({ extended: false }));
-        app.use("/", routesHandler);
-    })
-    .catch((err) => console.log(err));
+    const app = createApp({
+        ...config,
+        stripe: new Stripe(config.stripeSecretKey),
+    });
+    const server = app.listen(config.port, (error) => {
+        if (error) return fail(error);
+        console.log(`Active Lift API listening on port ${config.port}`);
+    });
 
-app.listen(port, () => {
-    console.log(`Starting app on ${port}`);
-});
+    const shutdown = (signal) => {
+        console.log(`${signal} received, shutting down`);
+        setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
+        server.close(async () => {
+            await mongoose.disconnect();
+            process.exit(0);
+        });
+    };
+
+    process.once("SIGTERM", shutdown);
+    process.once("SIGINT", shutdown);
+}
+
+function fail(error) {
+    // The message only: a driver error object can include connection details.
+    console.error(`Startup failed: ${error.message}`);
+    process.exit(1);
+}
+
+start().catch(fail);
