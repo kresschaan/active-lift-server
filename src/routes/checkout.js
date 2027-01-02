@@ -76,7 +76,7 @@ export function checkoutRoutes({ stripe, logger, writeLimiter }) {
             stripe.paymentIntents.create({
                 amount: totals.totalCents,
                 currency: "usd",
-                payment_method_types: ["card"],
+                allowed_payment_method_types: ["card"],
             })
         );
 

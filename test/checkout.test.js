@@ -56,12 +56,12 @@ describe("POST /create-payment-intent", () => {
                 totalCents: SUBTOTAL + 3000,
             },
         });
-        expect(stripe.paymentIntents.create).toHaveBeenCalledWith(
-            expect.objectContaining({
-                amount: SUBTOTAL + 3000,
-                currency: "usd",
-            })
-        );
+        // An exact match, because Stripe rejects parameters it has removed.
+        expect(stripe.paymentIntents.create).toHaveBeenCalledWith({
+            amount: SUBTOTAL + 3000,
+            currency: "usd",
+            allowed_payment_method_types: ["card"],
+        });
     });
 
     it("ignores an amount or price sent by the client", async () => {
